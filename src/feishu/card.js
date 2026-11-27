@@ -19,6 +19,14 @@ function dateText(iso) {
   return `${Number(iso.slice(5, 7))} 月 ${Number(iso.slice(8, 10))} 日`;
 }
 
+/** 把访问地址包成 AppLink：点卡片按钮在飞书客户端内置 web-view 打开网页应用
+    （PC 独立窗口 / 移动端应用内页），而不是跳系统浏览器。
+    官方协议：applink-protocol/supported-protocol/open-the-web-view-in-feishu */
+function openInFeishu(appUrl) {
+  if (!appUrl) return appUrl;
+  return `https://applink.feishu.cn/client/web_url/open?mode=window&url=${encodeURIComponent(appUrl)}`;
+}
+
 /** 纯函数：课程 + 作息 → 卡片 JSON */
 function buildReminderCard({ course, tc, iso, minutes, appUrl, scheduleName }) {
   const startMin = core.effectiveCourseStart(course, tc);
@@ -53,7 +61,7 @@ function buildReminderCard({ course, tc, iso, minutes, appUrl, scheduleName }) {
         tag: "button",
         text: { tag: "plain_text", content: "打开课表" },
         type: "primary",
-        url: appUrl,
+        url: openInFeishu(appUrl),
       }],
     });
   }
@@ -74,10 +82,10 @@ function buildTestCard({ appUrl, userName, leadMinutes }) {
       { tag: "note", elements: [{ tag: "plain_text", content: "Nexio 课程表 · 服务端定时推送，关掉页面也会送达" }] },
       ...(appUrl ? [{
         tag: "action",
-        actions: [{ tag: "button", text: { tag: "plain_text", content: "打开课表" }, type: "primary", url: appUrl }],
+        actions: [{ tag: "button", text: { tag: "plain_text", content: "打开课表" }, type: "primary", url: openInFeishu(appUrl) }],
       }] : []),
     ],
   };
 }
 
-module.exports = { buildReminderCard, buildTestCard, hm, sectionText, dateText };
+module.exports = { buildReminderCard, buildTestCard, openInFeishu, hm, sectionText, dateText };
