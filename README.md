@@ -39,13 +39,13 @@ cron: tick(发提醒) · planAll(物化未来48h) · purge(清理) —— 单进
 ## 目录结构
 
 ```
-├── install.sh              安装向导（唯一需要"跑"的脚本）
+├── install.sh              安装向导（生成 .env；deploy.sh 缺 .env 时自动调用）
 ├── nexio.sh                运维入口（verify/doctor/status/logs/backup/domain/port…）
-├── ecosystem.config.cjs    PM2 配置（fork 单实例，宝塔 Node 项目直接选它）
+├── ecosystem.config.cjs    PM2 配置（fork 单实例，宝塔 Node 项目也可直接选它）
 ├── .env.example            全部配置项注释版（install.sh 会自动生成 .env）
 ├── public/index.html       前端页面（独立版 HTML 复制而来，不入 git，需随部署包携带）
 ├── src/                    服务端源码（见上方架构图）
-├── scripts/                工具：doctor 体检 · verify 验收 · backup 备份 · live-check 连通性 · whoami 取 open_id
+├── scripts/                工具：deploy 一键部署 · doctor 体检 · verify 验收 · backup 备份 · live-check 连通性 · whoami 取 open_id
 ├── test/                   73 项自动化测试（node:test，无需测试框架）
 ├── deploy/
 │   ├── nginx.conf.template 无宝塔时的反代模板
@@ -57,7 +57,8 @@ cron: tick(发提醒) · planAll(物化未来48h) · purge(清理) —— 单进
 ## 快速上手
 
 ```bash
-bash install.sh          # 生产安装：问 3 个问题，自动装依赖/建表/自检/写 .env
+bash scripts/deploy.sh   # 一条命令：装依赖 → pm2 起进程 → 健康自检 → 自动配宝塔反代
+                         # 没有 .env 时先弹安装向导（只问 3 个问题）；重复执行即升级
 bash nexio.sh verify     # 部署验收，全绿即可使用
 ```
 
@@ -84,5 +85,5 @@ NODE_ENV=development DB_DRIVER=sqlite npm run dev   # 本地起服务
 
 ## 升级与回滚
 
-- **升级**：新包覆盖解压（`.env`/`data`/`logs` 不在包内不受影响）→ `bash install.sh && bash nexio.sh restart && bash nexio.sh verify`。
-- **回滚**：本仓库已纳入 git。`git log --oneline` 找基线 → `git checkout <commit> -- src/ scripts/` → 重启。数据库结构向后兼容，无需回滚数据。
+- **升级**：新包覆盖解压（`.env`/`data`/`logs` 不在包内不受影响）→ `bash scripts/deploy.sh && bash nexio.sh verify`。脚本幂等，已注册时走 `pm2 startOrReload` 热升级。
+- **回滚**：本仓库已纳入 git，且无构建产物。`git log --oneline` 找基线 → `git checkout <commit> -- src/ scripts/` → `bash scripts/deploy.sh`。数据库结构向后兼容，无需回滚数据。

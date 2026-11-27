@@ -2,7 +2,7 @@
 
 300–500 人的飞书课表服务：飞书里打开即登录，各自一份课表；服务器在**课前 5 分钟**私聊推卡片，关页面也送达。
 
-**流程：面板建库 → 终端跑 1 条命令 → 面板加项目 → 飞书后台填 2 个地址 → 跑验收。**
+**流程：面板建库 → 终端跑 1 条命令（自动 pm2 + 反代，无需面板添加项目）→ 飞书后台填 2 个地址 → 跑验收。**
 
 下文以 `kcb.154233.xyz` 为例。**域名和协议（http / https）全项目只写在一个地方**——`.env` 的 `PUBLIC_BASE_URL`。换成你的域名只改这一行，或者一条命令：`bash nexio.sh domain https://你的域名`。协议也可以随时切。数据存 **MySQL**，面板里随时能看到。
 
@@ -62,10 +62,10 @@
 宝塔 → **终端**：
 
 ```bash
-cd /www/wwwroot/nexio && bash install.sh
+cd /www/wwwroot/nexio && bash scripts/deploy.sh
 ```
 
-只需回答：
+首次部署（没有 `.env`）会自动进入安装向导，只需回答：
 
 ```
 ① 访问地址:                        ← 写 https://kcb.154233.xyz（要 http 就写 http://）
@@ -89,22 +89,20 @@ cd /www/wwwroot/nexio && bash install.sh
 
 > 重跑安全：已有 `.env` 时回车即沿用，不会丢配置、不会让已登录的人掉线。
 
+向导结束后 `deploy.sh` 自动接力：**装依赖 → pm2 起进程 → healthz 健康自检 → 写宝塔 Nginx 反代 → `pm2 save`**。看到「部署完成」即服务已在 PM2 监控列表里（崩溃自动拉起）。重复执行同一条命令就是升级。
+
 ---
 
-## 第 5 步 · 面板添加项目（约 2 分钟）
+## 第 5 步 · 确认服务托管（约 1 分钟）
 
-宝塔 → **网站 → Node 项目 → 添加项目**：
+```bash
+pm2 list              # 应看到 nexio-schedule  status=online
+bash nexio.sh status  # 健康检查 + 进程信息
+```
 
-| 字段 | 填写 |
-| --- | --- |
-| 项目目录 | `/www/wwwroot/nexio` |
-| 启动选项 | 配置文件 → `ecosystem.config.cjs` |
-| Node 版本 | v22 或 v24 |
-| 项目端口 | 第 4 步打印的那个（`3000` 被占用时可能是 `3001`） |
-| **绑定域名** | `kcb.154233.xyz`（换成你自己的） |
-| 运行用户 | `www` |
+**不需要再在面板「Node 项目」里添加项目**——反代也已由脚本写好。
 
-**填了「绑定域名」，面板会自动生成反向代理**，不用再去站点里单独配。
+> 偏好纯面板操作（零 SSH）的替代路线：网站 → Node 项目 → 添加项目，启动选项选 `ecosystem.config.cjs`、项目端口填第 4 步打印的、绑定域名填你的域名、运行用户 `www`，面板会自动生成反代。走这条路线时第 4 步只跑 `bash install.sh` 即可。
 
 > 反代目标必须是 `127.0.0.1:项目端口`。端口对不上就是 `502/503`——`verify` 会直接点出来。
 
@@ -247,7 +245,7 @@ MySQL 用一致性快照导出，存 `/www/backup/nexio/`，保留 14 天，密�
 **升级**：上传新 zip 覆盖解压（`.env` 不在包内，不会被覆盖），然后
 
 ```bash
-cd /www/wwwroot/nexio && bash install.sh && bash nexio.sh restart && bash nexio.sh verify
+cd /www/wwwroot/nexio && bash scripts/deploy.sh && bash nexio.sh verify
 ```
 
 重启不会丢提醒也不会重复推送：启动时重排未来 48 小时任务，已发过的课次由唯一索引挡住。
@@ -314,6 +312,7 @@ cd /www/wwwroot/nexio && bash install.sh --db=sqlite
 │   ├── ratelimit.js        滑动窗口限速
 │   └── db/                 MySQL / SQLite 双驱动
 ├── scripts/
+│   ├── deploy.sh           一条命令部署/升级（pm2 + 反代 + 自检）
 │   ├── verify.js           部署验收
 │   ├── whoami.js           管理员名单助手
 │   ├── doctor.js           本地体检
@@ -353,9 +352,12 @@ cd /www/wwwroot/nexio && bash install.sh --db=sqlite
 
 ```bash
 sudo mkdir -p /opt && sudo cp -r nexio /opt/nexio && cd /opt/nexio
-bash install.sh                   # 读不到宝塔面板建库记录时，会自动改问你 MySQL 账号密码
-                                  # 也可全程免交互：bash install.sh --url=... --app-id=... --app-secret=... --mysql-user=... --mysql-password=... -y
+bash scripts/deploy.sh    # 一条命令：缺 .env 自动进向导（读不到面板建库记录时会问你
+                          # MySQL 账号密码）→ 装依赖 → pm2 → 自检；无宝塔目录则跳过反代
+                          # 免交互：--url=... 等参数见 bash install.sh --help
 ```
+
+跑通到这里其实已可上线（反代用第 3 步模板）。**第 2 步是给不想用 PM2 的人的 systemd 替代方案**，二选一。
 
 **2. 建 systemd 服务**（替代 PM2/面板，开机自启 + 崩溃拉起）
 
@@ -390,5 +392,3 @@ curl -s http://127.0.0.1:$(grep ^PORT= .env | cut -d= -f2-)/healthz   # 应返�
 **4. 上 https**：`sudo certbot --nginx -d 你的域名`，然后 `bash nexio.sh domain https://你的域名` 同步后端（飞书后台两个地址也要改成 https，见第 7 步）。
 
 **5. 验收**：`bash nexio.sh verify` 全绿即完成。日常运维命令与正文完全相同（`nexio.sh` 无 PM2 时自动走 `logs/` 文件；`status/restart` 请对应改用 `systemctl`）。
-
-> 用 PM2 代替 systemd 也可以：`pm2 start ecosystem.config.cjs && pm2 save && pm2 startup`，其余步骤不变。
