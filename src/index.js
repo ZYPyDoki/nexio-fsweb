@@ -36,6 +36,12 @@ async function buildApp(opts = {}) {
 
   await app.register(cookie, { secret: config.session.secret });
 
+  // 容忍空 body 的 JSON 请求（如 POST /api/reminder/test、/api/auth/logout 无请求体）
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (req, body, done) => {
+    if (!body) return done(null, {});
+    try { done(null, JSON.parse(body)); } catch (e) { e.statusCode = 400; done(e); }
+  });
+
   app.decorate("authenticate", async function (req, reply) {
     const cur = await session.currentUser(req);
     if (!cur) {

@@ -26,6 +26,10 @@ module.exports = async ({ ok, eq }) => {
   const noHeader = await app.inject({ method: "POST", url: "/api/auth/feishu-code", payload: { code: "a" } });
   eq("缺少 CSRF 头被拒绝", noHeader.statusCode, 403);
 
+  // 回归：空 body + JSON 头不应被解析层 400（曾导致"发送测试卡片"bad request）
+  const emptyJson = await app.inject({ method: "POST", url: "/api/reminder/test", headers: { ...H, "content-type": "application/json" } });
+  eq("空 body JSON 请求可到达业务层（未登录 401 而非 400）", emptyJson.statusCode, 401);
+
   // 未登录访问数据
   const anon = await app.inject({ method: "GET", url: "/api/state" });
   eq("未登录读课表 401", anon.statusCode, 401);
