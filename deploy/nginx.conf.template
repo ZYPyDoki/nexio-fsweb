@@ -1,0 +1,18 @@
+# Nexio 反向代理模板（不使用宝塔面板时手动配置用）
+# 用法：替换 {DOMAIN} 与 {PORT}（与 .env 的 PUBLIC_BASE_URL / PORT 一致），
+#       放入 /etc/nginx/conf.d/nexio.conf，nginx -t && nginx -s reload
+server {
+    listen 80;
+    server_name {DOMAIN};
+
+    location / {
+        proxy_pass http://127.0.0.1:{PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+# https：先部署本模板跑通 http，再执行 certbot --nginx -d {DOMAIN} 自动改造本文件，
+# 最后 bash nexio.sh domain https://{DOMAIN} 同步后端配置。

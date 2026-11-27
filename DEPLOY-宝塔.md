@@ -53,6 +53,8 @@
 
 得到 `/www/wwwroot/nexio`。
 
+> **部署包必须包含 `public/index.html`**（前端页面，287 KB 单文件）。它不入 git，若你从仓库 `git clone`，需把独立版 `Nexio课程表-Web.html` 复制为 `public/index.html`，否则页面 404（`install.sh` 会当场警告）。
+
 ---
 
 ## 第 4 步 · 终端跑一条命令（约 3 分钟）
@@ -299,13 +301,15 @@ cd /www/wwwroot/nexio && bash install.sh --db=sqlite
 ├── install.sh              安装向导（自动读面板 MySQL 账号）
 ├── nexio.sh                verify / whoami / doctor / status / logs / backup
 ├── ecosystem.config.cjs    PM2 配置（fork 单实例）
+├── README.md               架构说明与运维速查
 ├── .env                    你的配置（权限 600，不入 git）
-├── public/index.html       前端页面（由后端托管）
+├── public/index.html       前端页面（由后端托管，不入 git，需随包携带）
 ├── src/
 │   ├── index.js            服务入口
 │   ├── config.js           配置解析（强制东八区）
 │   ├── core/               排课引擎（与前端同一份源码）
 │   ├── feishu/             令牌、OAuth、消息卡片
+│   ├── routes/             auth / data / admin 接口
 │   ├── scheduler.js        定时提醒
 │   ├── ratelimit.js        滑动窗口限速
 │   └── db/                 MySQL / SQLite 双驱动
@@ -315,7 +319,12 @@ cd /www/wwwroot/nexio && bash install.sh --db=sqlite
 │   ├── doctor.js           本地体检
 │   ├── live-check.js       飞书连通性自检
 │   └── backup.sh           数据库备份
-└── test/                   74 项自动化测试
+├── deploy/
+│   ├── nginx.conf.template 无宝塔时的反代模板（见附录 E）
+│   └── legacy/             宝塔全局 nginx 配置副本等历史遗留，可整目录删除
+├── data/                   SQLite 数据（git 忽略）
+├── logs/                   运行日志（git 忽略）
+└── test/                   73 项自动化测试
 ```
 
 ---
@@ -333,3 +342,53 @@ cd /www/wwwroot/nexio && bash install.sh --db=sqlite
 **其他**：会话令牌 32 字节随机、库里只存 SHA-256、Cookie 为 httpOnly + SameSite=Lax；写接口强制自定义头防跨站伪造；课表上限 2 MB；并发写入用版本号乐观锁。`.env` 权限 600，服务只监听 127.0.0.1，由 Nginx 对外。
 
 **App Secret 只存在于服务器 `.env`**，不进前端、不进 git。怀疑泄露就去开发者后台重置，改 `.env` 后 `bash nexio.sh restart`。
+
+---
+
+## 附录 E · 无宝塔通用部署（systemd + Nginx）
+
+没有宝塔面板也能跑，全程 5 条命令级别的事。前提：Linux + Node ≥ 20 + MySQL 8（或 `--db=sqlite` 跳过）+ Nginx。
+
+**1. 放置代码并安装**
+
+```bash
+sudo mkdir -p /opt && sudo cp -r nexio /opt/nexio && cd /opt/nexio
+bash install.sh                   # 读不到宝塔面板建库记录时，会自动改问你 MySQL 账号密码
+                                  # 也可全程免交互：bash install.sh --url=... --app-id=... --app-secret=... --mysql-user=... --mysql-password=... -y
+```
+
+**2. 建 systemd 服务**（替代 PM2/面板，开机自启 + 崩溃拉起）
+
+```ini
+# /etc/systemd/system/nexio.service
+[Unit]
+Description=Nexio 飞书课表后端
+After=network-online.target mysql.service
+
+[Service]
+Type=simple
+User=www
+WorkingDirectory=/opt/nexio
+ExecStart=/usr/bin/env node src/index.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production TZ=Asia/Shanghai
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now nexio
+curl -s http://127.0.0.1:$(grep ^PORT= .env | cut -d= -f2-)/healthz   # 应返回 {"ok":true,...}
+```
+
+> 必须单实例：`src/index.js` 自带 cron，多进程会重复推送。systemd 天然单进程，无需额外配置。
+
+**3. 配反代**：复制 `deploy/nginx.conf.template`，替换 `{DOMAIN}`/`{PORT}` 写入 `/etc/nginx/conf.d/nexio.conf`，`sudo nginx -t && sudo nginx -s reload`。
+
+**4. 上 https**：`sudo certbot --nginx -d 你的域名`，然后 `bash nexio.sh domain https://你的域名` 同步后端（飞书后台两个地址也要改成 https，见第 7 步）。
+
+**5. 验收**：`bash nexio.sh verify` 全绿即完成。日常运维命令与正文完全相同（`nexio.sh` 无 PM2 时自动走 `logs/` 文件；`status/restart` 请对应改用 `systemctl`）。
+
+> 用 PM2 代替 systemd 也可以：`pm2 start ecosystem.config.cjs && pm2 save && pm2 startup`，其余步骤不变。
