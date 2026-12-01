@@ -6001,8 +6001,8 @@ function boot() {
   S.uiPrefs = S.uiPrefs || {};
   S.uiPrefs.lastWeekBySchedule = S.uiPrefs.lastWeekBySchedule || {};
   const sch = activeSchedule();
-  const savedWeek = S.uiPrefs.lastWeekBySchedule[sch.id];
-  ui.week = clamp(savedWeek || currentWeekOf(sch), 1, Math.max(1, sch.totalWeeks));
+  // 退出重进一律定位到当前周（不恢复上次浏览的周；会话内切换课表仍记住各自周数）
+  ui.week = clamp(currentWeekOf(sch), 1, Math.max(1, sch.totalWeeks));
   ui.todayISO = S.uiPrefs.todayISO || todayISO();
   bootUI();
   setupLiveClock();
