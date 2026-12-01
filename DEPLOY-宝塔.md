@@ -53,7 +53,7 @@
 
 得到 `/www/wwwroot/nexio`。
 
-> **部署包必须包含 `public/index.html`**（前端页面，287 KB 单文件）。它不入 git，若你从仓库 `git clone`，需把独立版 `Nexio课程表-Web.html` 复制为 `public/index.html`，否则页面 404（`install.sh` 会当场警告）。
+> 前端页面 `public/index.html` 已随仓库携带，`git clone` 或 zip 两种方式都不必再手工复制。
 
 ---
 

@@ -43,7 +43,7 @@ cron: tick(发提醒) · planAll(物化未来48h) · purge(清理) —— 单进
 ├── nexio.sh                运维入口（verify/doctor/status/logs/backup/domain/port…）
 ├── ecosystem.config.cjs    PM2 配置（fork 单实例，宝塔 Node 项目也可直接选它）
 ├── .env.example            全部配置项注释版（install.sh 会自动生成 .env）
-├── public/index.html       前端页面（独立版 HTML 复制而来，不入 git，需随部署包携带）
+├── public/index.html       前端页面（独立版单文件，已纳入 git，克隆即可部署）
 ├── src/                    服务端源码（见上方架构图）
 ├── scripts/                工具：deploy 一键部署 · doctor 体检 · verify 验收 · backup 备份 · live-check 连通性 · whoami 取 open_id
 ├── test/                   73 项自动化测试（node:test，无需测试框架）
