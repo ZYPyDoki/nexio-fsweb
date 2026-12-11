@@ -27,9 +27,11 @@ function redact(s) {
     .slice(0, 200);
 }
 
+/** 凭据在请求体里，所以只看本次请求是否走 HTTPS（由 Nginx 写入的 X-Forwarded-Proto 判定，
+    Node 只监听本机，客户端无法伪造）。不再耦合 PUBLIC_BASE_URL：已开 SSL 但规范地址仍是
+    http 的过渡期不应被误拦，而纯 http 访问依然会被拒绝。 */
 function httpsOk(req) {
   if (!config.edu.requireHttps) return true;
-  if (!/^https:\/\//i.test(config.publicBaseUrl || "")) return false;
   const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "")
     .split(",")[0].trim().toLowerCase();
   return proto === "https";

@@ -227,6 +227,14 @@ module.exports = async ({ ok, eq }) => {
   eq("非 MD5 摘要 400", badPwd.statusCode, 400);
   ok("格式错误时不触达适配器", seen.length === 0, `calls=${seen.length}`);
 
+  // 守卫只看本次请求是否走 HTTPS：已开 SSL 但 PUBLIC_BASE_URL 仍是 http 的过渡期不应被误拦
+  const savedBase = config.publicBaseUrl;
+  config.publicBaseUrl = "http://example.com";
+  eduImpl = async () => { const e = new Error("用户名或密码错误"); e.code = "EDU_LOGIN_FAILED"; throw e; };
+  const httpsWithHttpBase = await app.inject({ method: "POST", url: "/api/edu/import", headers: H, cookies: cookie, payload: { username: "2026001", password: MD5 } });
+  eq("请求走 HTTPS 时不受 PUBLIC_BASE_URL 影响", httpsWithHttpBase.statusCode, 422);
+  config.publicBaseUrl = savedBase;
+
   // 成功导入
   eduImpl = async () => ({
     semester: "2026-2027-1", xn: "2026-2027", xq: "1", classStart: "2026-09-07", totalWeeks: 20,
@@ -238,8 +246,9 @@ module.exports = async ({ ok, eq }) => {
   eq("导入成功 200", good.statusCode, 200);
   const body = good.json();
   ok("返回 schedule 载荷", body.ok && body.schedule && body.schedule.source === "qiangzhi", JSON.stringify(body).slice(0, 120));
-  eq("适配器收到大写 MD5", seen[0].passwordHash, MD5);
-  eq("适配器收到设备 ID", seen[0].deviceId, "dev-1");
+  const lastCall = seen[seen.length - 1];
+  eq("适配器收到大写 MD5", lastCall.passwordHash, MD5);
+  eq("适配器收到设备 ID", lastCall.deviceId, "dev-1");
   ok("响应体不含密码摘要", !JSON.stringify(body).includes(MD5));
 
   const row = await dbmod.db().getEduImport("ou_stu", body.id);
