@@ -27,6 +27,7 @@ async function buildApp(opts = {}) {
   const limiter = opts.limiter || new RateLimiter(config.limit);
   const appUrl = () => opts.appUrl || config.publicBaseUrl || "";
   const scheduler = opts.scheduler || schedulerMod.create({ client, limiter, appUrl, logger: opts.logger || console });
+  const edu = opts.edu || require("./edu").create();
 
   const app = Fastify({
     logger: opts.logger === false ? false : { level: process.env.LOG_LEVEL || "info" },
@@ -64,6 +65,7 @@ async function buildApp(opts = {}) {
 
   require("./routes/auth").register(app, { client, auth, scheduler });
   require("./routes/data").register(app, { client, scheduler, appUrl });
+  require("./routes/edu").register(app, { edu });
   require("./routes/admin").register(app, { scheduler, client });
 
   const staticDir = opts.staticDir || config.staticDir;
@@ -91,7 +93,7 @@ async function buildApp(opts = {}) {
     });
   }
 
-  app.decorate("nexio", { client, auth, scheduler, limiter, config });
+  app.decorate("nexio", { client, auth, scheduler, limiter, config, edu });
   app.addHook("onClose", async () => { await dbmod.close(); });
   return app;
 }

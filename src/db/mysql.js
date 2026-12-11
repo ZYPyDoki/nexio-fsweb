@@ -57,6 +57,23 @@ const DDL = [
     KEY idx_logs_user (open_id, created_at),
     KEY idx_logs_time (created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`,
+  // 教务导入记录：云端备份，绑定飞书 open_id。刻意没有任何凭据列。
+  `CREATE TABLE IF NOT EXISTS edu_imports (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    open_id VARCHAR(64) NOT NULL,
+    xn VARCHAR(16) NOT NULL,
+    xq VARCHAR(4) NOT NULL,
+    semester VARCHAR(24) NOT NULL,
+    course_count INT NOT NULL DEFAULT 0,
+    total_weeks INT NOT NULL DEFAULT 0,
+    class_start CHAR(10) DEFAULT '',
+    payload_json LONGTEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'ok',
+    error VARCHAR(500) DEFAULT '',
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_edu_user (open_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`,
 ];
 
 function create(cfg) {
@@ -178,6 +195,28 @@ function create(cfg) {
         : q(`SELECT * FROM logs ORDER BY id DESC LIMIT ?`, [limit]);
     },
     async purgeLogs(beforeMs) { await q(`DELETE FROM logs WHERE created_at<?`, [beforeMs]); },
+
+    async addEduImport(r) {
+      const res = await q(
+        `INSERT INTO edu_imports (open_id,xn,xq,semester,course_count,total_weeks,class_start,payload_json,status,error,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+        [r.openId, r.xn, r.xq, r.semester, r.courseCount || 0, r.totalWeeks || 0, r.classStart || "", r.payloadJson || "", r.status || "ok", r.error || "", r.createdAt || Date.now()],
+      );
+      return Number(res.insertId);
+    },
+    async listEduImports(openId, limit) {
+      return q(
+        `SELECT id,open_id,xn,xq,semester,course_count,total_weeks,class_start,status,error,created_at
+         FROM edu_imports WHERE open_id=? ORDER BY id DESC LIMIT ?`,
+        [openId, limit],
+      );
+    },
+    async getEduImport(openId, id) {
+      return one(`SELECT * FROM edu_imports WHERE open_id=? AND id=?`, [openId, id]);
+    },
+    async deleteEduImport(openId, id) {
+      await q(`DELETE FROM edu_imports WHERE open_id=? AND id=?`, [openId, id]);
+    },
   };
 }
 

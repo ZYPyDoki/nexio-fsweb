@@ -51,6 +51,22 @@ const DDL = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_logs_user ON logs (open_id, created_at)`,
+  // 教务导入记录：云端备份，绑定飞书 open_id。刻意没有任何凭据列。
+  `CREATE TABLE IF NOT EXISTS edu_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    open_id TEXT NOT NULL,
+    xn TEXT NOT NULL,
+    xq TEXT NOT NULL,
+    semester TEXT NOT NULL,
+    course_count INTEGER NOT NULL DEFAULT 0,
+    total_weeks INTEGER NOT NULL DEFAULT 0,
+    class_start TEXT DEFAULT '',
+    payload_json TEXT,
+    status TEXT NOT NULL DEFAULT 'ok',
+    error TEXT DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_edu_user ON edu_imports (open_id, created_at)`,
 ];
 
 function create(cfg) {
@@ -162,6 +178,28 @@ function create(cfg) {
         : all(`SELECT * FROM logs ORDER BY id DESC LIMIT ?`, [limit]);
     },
     async purgeLogs(beforeMs) { run(`DELETE FROM logs WHERE created_at<?`, [beforeMs]); },
+
+    async addEduImport(r) {
+      const res = run(
+        `INSERT INTO edu_imports (open_id,xn,xq,semester,course_count,total_weeks,class_start,payload_json,status,error,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+        [r.openId, r.xn, r.xq, r.semester, r.courseCount || 0, r.totalWeeks || 0, r.classStart || "", r.payloadJson || "", r.status || "ok", r.error || "", r.createdAt || Date.now()],
+      );
+      return Number(res.lastInsertRowid);
+    },
+    async listEduImports(openId, limit) {
+      return all(
+        `SELECT id,open_id,xn,xq,semester,course_count,total_weeks,class_start,status,error,created_at
+         FROM edu_imports WHERE open_id=? ORDER BY id DESC LIMIT ?`,
+        [openId, limit],
+      );
+    },
+    async getEduImport(openId, id) {
+      return get(`SELECT * FROM edu_imports WHERE open_id=? AND id=?`, [openId, id]);
+    },
+    async deleteEduImport(openId, id) {
+      run(`DELETE FROM edu_imports WHERE open_id=? AND id=?`, [openId, id]);
+    },
   };
 }
 

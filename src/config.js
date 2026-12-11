@@ -92,6 +92,22 @@ const config = {
     perUserQps: int(process.env.SEND_QPS_PER_USER, 4),
   },
 
+  // 强智教务导入：接口地址、超时、节流与防锁号参数（学校改地址只改 EDU_BASE_URL）
+  edu: {
+    baseUrl: (process.env.EDU_BASE_URL || "https://zhxy.gzgmzyxy.cn").replace(/\/+$/, ""),
+    timeoutMs: int(process.env.EDU_TIMEOUT_MS, 10000),
+    loginTimeoutMs: int(process.env.EDU_LOGIN_TIMEOUT_MS, 5000),
+    maxWeeks: int(process.env.EDU_MAX_WEEKS, 30),
+    concurrency: int(process.env.EDU_CONCURRENCY, 3),
+    gapMs: int(process.env.EDU_GAP_MS, 200),
+    importPerWindow: int(process.env.EDU_IMPORT_PER_WINDOW, 3),
+    windowMs: int(process.env.EDU_WINDOW_MS, 600000),
+    maxFails: int(process.env.EDU_MAX_FAILS, 5),
+    cooldownMs: int(process.env.EDU_COOLDOWN_MS, 1800000),
+    maxConcurrent: int(process.env.EDU_MAX_CONCURRENT, 2),
+    requireHttps: bool(process.env.EDU_REQUIRE_HTTPS, true),
+  },
+
   adminOpenIds: (process.env.ADMIN_OPEN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean),
   staticDir: process.env.STATIC_DIR || path.join(root, "public"),
   trustProxy: bool(process.env.TRUST_PROXY, true),
