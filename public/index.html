@@ -3802,6 +3802,7 @@ const SETTINGS_PAGES = {
   reminder: { title: "上课提醒" },
   reorg: { title: "教学周重组" },
   io: { title: "导入与导出" },
+  edu: { title: "教务导入" },
   cloud: { title: "云端同步" },
   about: { title: "关于" },
 };
@@ -3816,6 +3817,7 @@ function renderSettingsPage() {
     if (ui.page === "reorg") return renderReorgPage();
     if (ui.page === "reminder") return renderReminderPage();
     if (ui.page === "io") return renderIoPage();
+    if (ui.page === "edu") return renderEduPage();
     if (ui.page === "cloud") return renderCloudPage();
     if (ui.page === "about") return renderAboutPage();
   }
@@ -3857,6 +3859,7 @@ function renderSettingsHome() {
       <h3>数据</h3>
       ${listCard([
         listRow({ act: "openCloudPage", iconName: "cloud", iconBg: "rgba(20, 86, 240, 0.15)", label: "云端同步", sub: "飞书登录 · 服务端定时提醒", value: cloudStatusText() }),
+        listRow({ act: "openEduPage", iconName: "download", iconBg: "rgba(20, 86, 240, 0.15)", label: "教务导入", sub: "强智教务系统 · 登录一次导入课表", value: eduStatusText() }),
         listRow({ act: "openReminderSettings", iconName: "bell", iconBg: "rgba(31, 35, 41, 0.1)", label: "本机提醒（旧）", sub: "自定义机器人 webhook · 需页面开着", value: reminderStatusText(reminderCfg()) }),
         listRow({ act: "openIoPage", iconName: "download", iconBg: "rgba(53, 189, 75, 0.15)", label: "导入与导出", sub: "备份 / 单课表 JSON / AI 文本 / ICS" }),
         listRow({ act: "openAbout", iconName: "info", iconBg: "rgba(31, 35, 41, 0.1)", label: "存储与隐私", sub: "所有数据仅保存在当前浏览器" }),
@@ -5110,7 +5113,7 @@ function renderIoPage() {
       ])}
     </div>
 
-    <p class="hint-box">Web 版没有 WebDAV 云同步与内置教务系统抓取：换设备时请用「完整备份」导出 JSON 再导入。所有解析都在浏览器本地完成。</p>
+    <p class="hint-box">Web 版没有 WebDAV 云同步：换设备时请用「完整备份」导出 JSON 再导入。教务系统课表请用「教务导入」（需云端版并登录飞书）。所有解析都在浏览器本地完成。</p>
   `;
 }
 
@@ -6744,6 +6747,352 @@ SHEETS.cloudStats = function (data) {
     </div>
     <div class="sheet-actions"><button class="btn" data-act="closeSheet">关闭</button></div>`,
   };
+};
+
+/* ============================================================
+   09 · 教务导入（强智教务系统）
+   明文密码只在本机做 MD5；服务器用完即弃，不保存、不写日志。
+   ============================================================ */
+
+/** 浏览器本地 MD5（UTF-8 字节）→ 32 位大写十六进制，与学校前端 hex_md5().toUpperCase() 一致 */
+function md5Hex(input) {
+  const bytes = new TextEncoder().encode(String(input == null ? "" : input));
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+  const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+  const padded = new Uint8Array((((bytes.length + 8) >> 6) + 1) << 6);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const dv = new DataView(padded.buffer);
+  const bitLen = bytes.length * 8;
+  dv.setUint32(padded.length - 8, bitLen >>> 0, true);
+  dv.setUint32(padded.length - 4, Math.floor(bitLen / 4294967296) >>> 0, true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const M = new Uint32Array(16);
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      const tmp = D; D = C; C = B;
+      const sum = (A + F + K[i] + M[g]) >>> 0;
+      B = (B + ((sum << S[i]) | (sum >>> (32 - S[i])))) >>> 0;
+      A = tmp;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  let out = "";
+  for (const v of [a0, b0, c0, d0]) for (let i = 0; i < 4; i++) out += ((v >>> (i * 8)) & 0xff).toString(16).padStart(2, "0");
+  return out.toUpperCase();
+}
+
+const edu = {
+  busy: false,
+  loading: false,
+  error: "",
+  deviceId: "",
+  captcha: null,
+  showPwd: false,
+  advanced: false,
+  form: { username: "", xn: "", xq: "" },
+  imports: null,
+};
+
+/** 与学校前端一致的设备 ID：时间戳 + 随机数；同一次导入（含验证码重试）复用同一个 */
+function eduDeviceId() {
+  if (!edu.deviceId) edu.deviceId = `${Date.now()}${Math.floor(1e7 * Math.random())}`;
+  return edu.deviceId;
+}
+
+function eduStatusText() {
+  if (!cloud.checked) return "检测中";
+  if (!cloud.online) return "需云端版";
+  if (!cloud.user) return "需登录";
+  return edu.imports && edu.imports.length ? `已导入 ${edu.imports.length} 次` : "可导入";
+}
+
+async function eduLoadImports() {
+  if (!cloud.user) { edu.imports = null; return; }
+  edu.loading = true;
+  const r = await cloudFetch("/api/edu/imports", { timeout: 8000 });
+  edu.loading = false;
+  edu.imports = r.ok ? (r.data.imports || []) : [];
+}
+
+ACT.openEduPage = function () { openSettingsPage("edu"); };
+
+function renderEduPage() {
+  if (!cloud.checked) {
+    return `<div class="page-title compact"><div><p>正在检测服务器…</p></div></div>${emptyState("检测中", "正在确认当前页面是否由你的服务器托管。", "cloud")}`;
+  }
+  if (!cloud.online) {
+    return `
+      <div class="page-title compact"><div><p>未连接到云端</p></div></div>
+      <div class="settings-section">
+        <h3>需要云端版</h3>
+        <p class="hint-box">教务导入由你的服务器代为登录教务系统并抓取课表，本地独立版无法使用。请从服务器托管的地址打开本页面。</p>
+        <div class="sheet-actions"><button class="btn" data-act="openCloudPage">前往云端同步</button></div>
+      </div>`;
+  }
+  if (!cloud.user) {
+    return `
+      <div class="page-title compact"><div><p>已连接服务器 · 未登录</p></div></div>
+      <div class="settings-section">
+        <h3>需要登录飞书</h3>
+        <p class="hint-box">导入的课表会绑定你的飞书账号保存在云端，换设备登录即可恢复；未登录无法使用教务导入。</p>
+        <div class="sheet-actions"><button class="btn primary" data-act="cloudLogin">使用飞书登录</button></div>
+      </div>`;
+  }
+  if (edu.imports === null && !edu.loading) {
+    eduLoadImports().then(() => { if (ui.page === "edu") refreshSettingsPage(); });
+  }
+
+  const f = edu.form;
+  const list = edu.imports || [];
+  return `
+    <div class="settings-section">
+      <h3>强智教务系统</h3>
+      <div class="form-card">
+        ${formRow("学号", `<input type="text" inputmode="numeric" autocomplete="username" data-field="eduUsername" placeholder="如 2026080427" value="${esc(f.username)}">`)}
+        ${formRow("密码", `<input type="${edu.showPwd ? "text" : "password"}" autocomplete="current-password" data-field="eduPassword" placeholder="教务系统登录密码">`)}
+        ${edu.captcha ? formRow("验证码", `<input type="text" inputmode="numeric" data-field="eduCaptcha" placeholder="输入右侧字符">${edu.captcha.image ? `<img src="${esc(edu.captcha.image)}" alt="验证码" style="height:36px;border-radius:6px">` : ""}`) : ""}
+      </div>
+      <div class="list-card" style="margin-top:8px">
+        ${listRow({ act: "eduToggleAdvanced", iconName: "sliders", label: "学年学期", sub: "留空 = 当前学期", value: edu.advanced ? "收起" : "展开", chev: false })}
+      </div>
+      <div class="form-card" id="eduAdvanced" style="display:${edu.advanced ? "block" : "none"}">
+        ${formRow("学年", `<input type="text" data-field="eduXn" placeholder="如 2026-2027" value="${esc(f.xn)}">`)}
+        ${formRow("学期", `<input type="text" inputmode="numeric" data-field="eduXq" placeholder="1 或 2" value="${esc(f.xq)}">`)}
+      </div>
+      <p class="hint-box">密码只在本机做 MD5 后上传，服务器用完即弃，不保存、不写日志；仅用于一次性读取你本人的课表。导入后课表会自动备份到云端并绑定你的飞书账号。</p>
+      ${edu.error ? `<p class="hint-box" style="color:var(--danger)">${esc(edu.error)}</p>` : ""}
+      <div class="sheet-actions">
+        <button class="btn" data-act="eduTogglePwd">${edu.showPwd ? "隐藏密码" : "显示密码"}</button>
+        <button class="btn primary" data-act="eduImport" ${edu.busy ? "disabled" : ""}>${edu.busy ? "正在导入…" : "登录并导入课表"}</button>
+      </div>
+      ${edu.busy ? `<p class="hint-box" id="eduProgress">正在登录教务系统并逐周抓取课表，约需 10–20 秒…</p>` : ""}
+    </div>
+
+    <div class="settings-section">
+      <h3>导入记录（${list.length}）</h3>
+      ${list.length ? `<div class="list-card">${list.map((it) => `<div class="row-item">
+        <span class="dot" style="background:${it.status === "ok" ? "var(--success-fill)" : "var(--warning)"}"></span>
+        <div class="info"><b>${esc(it.semester)}</b><span>${it.courseCount} 门课程 · ${esc(it.classStart || "-")} 开学 · ${new Date(it.createdAt).toLocaleString("zh-CN", { hour12: false }).slice(5, 16)}</span></div>
+        <button class="chip small" data-act="eduReapply" data-id="${it.id}">重新应用</button>
+        <button class="chip small" data-act="eduDeleteImport" data-id="${it.id}">删除</button>
+      </div>`).join("")}</div>` : emptyState("还没有导入记录", "导入一次后，课表会保存在云端；以后换设备只需登录飞书即可恢复。", "cloud")}
+    </div>`;
+}
+
+/* 不重渲染，直接改 input type：避免已输入的密码被刷新掉 */
+ACT.eduTogglePwd = function () {
+  const el = document.querySelector('[data-field="eduPassword"]');
+  if (!el) return;
+  edu.showPwd = !edu.showPwd;
+  el.type = edu.showPwd ? "text" : "password";
+  const btn = document.querySelector('[data-act="eduTogglePwd"]');
+  if (btn) btn.textContent = edu.showPwd ? "隐藏密码" : "显示密码";
+};
+
+ACT.eduToggleAdvanced = function (el) {
+  edu.advanced = !edu.advanced;
+  const box = document.getElementById("eduAdvanced");
+  if (box) box.style.display = edu.advanced ? "block" : "none";
+  const v = el.querySelector(".lr-value");
+  if (v) v.textContent = edu.advanced ? "收起" : "展开";
+};
+
+ACT.eduImport = async function () {
+  if (!cloud.user) { toast("请先登录飞书"); return; }
+  if (edu.busy) return;
+  const q = (sel) => document.querySelector(sel);
+  const username = (q('[data-field="eduUsername"]')?.value || "").trim();
+  const pwd = q('[data-field="eduPassword"]')?.value || "";
+  const xn = (q('[data-field="eduXn"]')?.value || "").trim();
+  const xq = (q('[data-field="eduXq"]')?.value || "").trim();
+  const code = (q('[data-field="eduCaptcha"]')?.value || "").trim();
+  if (!username) { toast("请填写学号"); return; }
+  if (!pwd) { toast("请填写密码"); return; }
+
+  const password = md5Hex(pwd);
+  const pwdEl = q('[data-field="eduPassword"]');
+  if (pwdEl) pwdEl.value = "";           // 明文不在 DOM 里多留一秒
+  edu.form = { username, xn, xq };
+  edu.busy = true;
+  edu.error = "";
+  refreshSettingsPage();
+
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const el = document.getElementById("eduProgress");
+    if (el) el.textContent = `正在登录教务系统并逐周抓取课表…已用 ${Math.round((Date.now() - started) / 1000)} 秒`;
+  }, 1000);
+
+  const r = await cloudFetch("/api/edu/import", {
+    method: "POST",
+    timeout: 120000,
+    body: {
+      username, password, deviceId: eduDeviceId(), xn, xq,
+      verificationCode: code,
+      uuid: edu.captcha ? edu.captcha.uuid : "",
+    },
+  });
+  clearInterval(timer);
+  edu.busy = false;
+
+  if (r.status === 409 && r.data.captcha) {
+    edu.captcha = r.data.captcha;
+    refreshSettingsPage();
+    toast("请输入验证码后重试");
+    return;
+  }
+  if (!r.ok) {
+    edu.error = r.data.error || "导入失败";
+    refreshSettingsPage();
+    toast(edu.error);
+    return;
+  }
+  edu.captcha = null;
+  edu.deviceId = "";
+  edu.error = "";
+  await eduLoadImports();
+  refreshSettingsPage();
+  openSheet("eduImportPreview", { parsed: r.data.schedule });
+};
+
+ACT.eduReapply = async function (el) {
+  const id = Number(el.dataset.id);
+  if (!id) return;
+  const r = await cloudFetch(`/api/edu/imports/${id}`, { timeout: 15000 });
+  if (!r.ok || !r.data.schedule) { toast(r.data.error || "读取导入记录失败"); return; }
+  openSheet("eduImportPreview", { parsed: r.data.schedule });
+};
+
+ACT.eduDeleteImport = function (el) {
+  const id = Number(el.dataset.id);
+  if (!id) return;
+  openConfirm({
+    title: "删除导入记录",
+    message: "删除后云端不再保留这份导入结果；已经应用到课表的课程不受影响。",
+    confirmText: "删除",
+    danger: true,
+    onConfirm: async () => {
+      const r = await cloudFetch(`/api/edu/imports/${id}`, { method: "DELETE" });
+      closeSheet();
+      if (!r.ok) { toast(r.data.error || "删除失败"); return; }
+      await eduLoadImports();
+      refreshSettingsPage();
+      toast("已删除");
+    },
+  });
+};
+
+/** 节假日按「起止+名称」去重合并，不覆盖用户手工添加的条目 */
+function mergeHolidays(list) {
+  if (!Array.isArray(list) || !list.length) return 0;
+  S.holidays = S.holidays || [];
+  const key = (h) => `${h.start}|${h.end || h.start}|${h.name}`;
+  const seen = new Set(S.holidays.map(key));
+  let added = 0;
+  for (const h of list) {
+    if (!h || !h.start || seen.has(key(h))) continue;
+    S.holidays.push({
+      id: uid("holiday"),
+      type: h.type || "holiday",
+      name: h.name || "假期",
+      start: h.start,
+      end: h.end || h.start,
+      followDay: 1,
+    });
+    seen.add(key(h));
+    added += 1;
+  }
+  return added;
+}
+
+function findEduSchedule(meta) {
+  if (!meta || !meta.semester) return null;
+  return S.schedules.find((s) => s.meta && s.meta.source === "qiangzhi" && s.meta.semester === meta.semester) || null;
+}
+
+SHEETS.eduImportPreview = function (data) {
+  const p = data.parsed;
+  if (!p) return null;
+  const meta = p.meta || {};
+  const existing = findEduSchedule(meta);
+  const counts = p.counts || { morning: 0, afternoon: 0, evening: 0 };
+  const warn = (p.warnings || []).length
+    ? `<div class="form-card warn-card"><div class="toggle-line"><span class="tl-label">${p.warnings.length} 条提示</span></div>
+        ${p.warnings.slice(0, 6).map((w) => `<div class="warn-line">${esc(w)}</div>`).join("")}</div>`
+    : "";
+  return {
+    title: "导入教务课表",
+    body: `<div class="hint-box"><b>${esc(p.name || "教务课表")}</b><br>${p.courses.length} 门课程 · 开学 ${esc(p.start)} · 共 ${p.total} 周<br>作息 ${counts.morning} / ${counts.afternoon} / ${counts.evening} 节 · ${p.hasTimes ? "按教务系统节次时间" : "未取到节次时间，按默认作息"}<br>节假日 ${(p.holidays || []).length} 条</div>
+      ${warn}
+      <div class="list-card menu-sheet">
+        ${existing ? `<div class="menu-row" data-act="applyEduImport" data-mode="update">${icon("refresh", 18)}<span>更新已有课表</span><small>${esc(existing.name)}</small></div>` : ""}
+        <div class="menu-row" data-act="applyEduImport" data-mode="new">${icon("plus", 18)}<span>导入为新课表</span><small>保留现有课表</small></div>
+        <div class="menu-row" data-act="applyEduImport" data-mode="replace">${icon("refresh", 18)}<span>替换当前课表课程</span><small>课程与作息整体替换</small></div>
+        <div class="menu-row" data-act="applyEduImport" data-mode="append">${icon("plus", 18)}<span>追加到当前课表</span><small>保留原有课程，只加新课</small></div>
+      </div>
+      <div class="sheet-actions"><button class="btn" data-act="closeSheet">取消</button></div>`,
+  };
+};
+
+ACT.applyEduImport = function (el) {
+  const p = ui.sheet.data.parsed;
+  const mode = el.dataset.mode;
+  const meta = p.meta || null;
+  let sch = null;
+
+  if (mode === "update") {
+    sch = findEduSchedule(meta);
+    if (!sch) { toast("未找到对应课表"); return; }
+    sch.courses = p.courses;
+    sch.classStart = p.start;
+    sch.totalWeeks = p.total;
+    applyImportedTimeConfig(timeConfigOf(sch), p.settings, p.times);
+    sch.currentWeek = currentWeekOf(sch);
+    ui.week = currentWeekOf(sch);
+  } else if (mode === "new") {
+    const name = nextScheduleName(p.name || "教务课表");
+    const tc = newTimeConfig(Math.max(0, ...S.timeConfigs.map((t) => t.id)) + 1, name);
+    applyImportedTimeConfig(tc, p.settings, p.times);
+    S.timeConfigs.push(tc);
+    sch = newSchedule(uid("schedule"), name, tc.id, p.start, p.total);
+    sch.courses = p.courses;
+    sch.smartWeekend = p.settings.smart_weekend !== false;
+    sch.showNonCurrentWeek = p.settings.show_non_current_week !== false;
+    if (meta) sch.meta = meta;
+    sch.currentWeek = currentWeekOf(sch);
+    S.schedules.push(sch);
+    S.activeScheduleId = sch.id;
+    ui.week = currentWeekOf(sch);
+  } else if (mode === "append") {
+    sch = activeSchedule();
+    sch.courses = [...sch.courses, ...p.courses];
+    applyImportedTimeConfig(timeConfigOf(sch), p.settings, p.times);
+    ui.week = currentWeekOf(sch);
+  } else {
+    sch = activeSchedule();
+    sch.courses = p.courses;
+    sch.classStart = p.start;
+    sch.totalWeeks = p.total;
+    applyImportedTimeConfig(timeConfigOf(sch), p.settings, p.times);
+    if (meta) sch.meta = meta;
+    ui.week = currentWeekOf(sch);
+  }
+
+  mergeHolidays(p.holidays || []);
+  save();
+  closeSheet();
+  setTimeout(() => { render({ keepScroll: false }); toast(`已导入 ${p.courses.length} 门课程`); }, 120);
+  // 导入即备份：自动推送到云端（绑定飞书账号），换设备登录即可恢复
+  if (cloud.user) setTimeout(() => ACT.cloudPush(), 500);
 };
 
 /* 挂到调试句柄（08-boot 先于本文件执行） */

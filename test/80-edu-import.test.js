@@ -41,6 +41,9 @@ function rawBundle(overrides = {}) {
       { LX: "节假日", NYR: "2026-10-01", BZ: "国庆节" },
       { LX: "节假日", NYR: "2026-10-02", BZ: "国庆节" },
       { LX: "工作日", NYR: "2026-10-03", BZ: "" },
+      // 跨月重复返回的同一批节假日，必须按日期去重
+      { LX: "节假日", NYR: "2026-10-01", BZ: "国庆节" },
+      { LX: "节假日", NYR: "2026-10-02", BZ: "国庆节" },
     ],
     ...overrides,
   };
@@ -119,6 +122,7 @@ module.exports = async ({ ok, eq }) => {
   ok("早自习不偏移", morning && morning.startSection === 1 && morning.dayOfWeek === 2, JSON.stringify(morning));
   eq("单周课程周次", byName("高等数学").selectedWeeks, [3]);
   eq("节假日合并", n.holidays.map((h) => [h.start, h.end, h.name, h.type]), [["2026-10-01", "2026-10-02", "国庆节", "holiday"]]);
+  eq("节假日跨月重复按日期去重", n.holidays.length, 1);
   eq("统计：抓取周数", n.stats.fetchedWeeks, 4);
 
   const withFail = normalize(rawBundle({ weeks: [{ zc: 1, data: { kBPrints: [KB], zWZXPrints: [] } }, { zc: 2, data: null }] }), { now: 1 });

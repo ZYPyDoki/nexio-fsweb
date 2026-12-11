@@ -222,11 +222,17 @@ function toCourses(records, semester, now) {
     });
 }
 
-/** 校历节假日 → 连续日期合并成区间 */
+/** 校历节假日 → 连续日期合并成区间（先按日期去重，避免跨月重复返回） */
 function groupHolidays(items) {
-  const days = (Array.isArray(items) ? items : [])
-    .filter((i) => i && String(i.LX || "").trim() === "节假日" && /^\d{4}-\d{2}-\d{2}$/.test(String(i.NYR || "").trim()))
-    .map((i) => ({ date: String(i.NYR).trim(), name: clip(i.BZ, 30) || "假期" }))
+  const byDate = new Map();
+  for (const i of Array.isArray(items) ? items : []) {
+    if (!i || String(i.LX || "").trim() !== "节假日") continue;
+    const date = String(i.NYR || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || byDate.has(date)) continue;
+    byDate.set(date, clip(i.BZ, 30) || "假期");
+  }
+  const days = [...byDate.entries()]
+    .map(([date, name]) => ({ date, name }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const out = [];
